@@ -194,3 +194,38 @@ async def test_telnet_only_transport_is_reported_accurately() -> None:
     snapshot = await client.async_update(use_telnet=True)
 
     assert snapshot.transport == "Telnet"
+
+
+def test_coordinator_holds_empty_signal_values_briefly() -> None:
+    """Empty receiver fields keep the last real value for a short time."""
+    from custom_components.denon_avr_diagnostics import coordinator as coord_module
+    from custom_components.denon_avr_diagnostics.api import ReceiverSnapshot
+
+    coordinator = object.__new__(coord_module.DenonAvrDiagnosticsCoordinator)
+    coordinator._last_good = {}
+
+    good = ReceiverSnapshot(
+        values={"input_channels": "5.1"},
+        attributes={"input_channels": {"channels": ["FL", "FR", "C", "LFE", "SL", "SR"]}},
+        supported_fields={"input_channels"},
+    )
+    coordinator._hold_empty_values(good)
+
+    gap = ReceiverSnapshot(
+        values={"input_channels": None},
+        attributes={"input_channels": {"channels": []}},
+        supported_fields={"input_channels"},
+    )
+    coordinator._hold_empty_values(gap)
+    assert gap.values["input_channels"] == "5.1"
+    assert gap.attributes["input_channels"]["channels"][0] == "FL"
+
+    stamp, value, attributes = coordinator._last_good["input_channels"]
+    coordinator._last_good["input_channels"] = (
+        stamp - coord_module.HOLD_SECONDS - 1,
+        value,
+        attributes,
+    )
+    late = ReceiverSnapshot(values={"input_channels": None}, supported_fields={"input_channels"})
+    coordinator._hold_empty_values(late)
+    assert late.values["input_channels"] is None
